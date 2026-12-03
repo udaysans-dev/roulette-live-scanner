@@ -1,1 +1,82 @@
+name: Build Roulette Scanner for Windows
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Install Tesseract OCR
+        shell: pwsh
+        run: |
+          choco install tesseract --yes --no-progress
+          if (!(Test-Path 'C:\Program Files\Tesseract-OCR\tesseract.exe')) { throw 'Tesseract installation was not found.' }
+
+      - name: Build application folder
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --onedir --name RouletteLiveScanner roulette_live_scanner.py
+          New-Item -ItemType Directory -Force -Path 'dist\RouletteLiveScanner\Tesseract-OCR' | Out-Null
+          Copy-Item 'C:\Program Files\Tesseract-OCR\tesseract.exe' 'dist\RouletteLiveScanner\Tesseract-OCR\'
+          Copy-Item 'C:\Program Files\Tesseract-OCR\*.dll' 'dist\RouletteLiveScanner\Tesseract-OCR\' -ErrorAction SilentlyContinue
+          Copy-Item 'C:\Program Files\Tesseract-OCR\tessdata' 'dist\RouletteLiveScanner\Tesseract-OCR\tessdata' -Recurse
+          Compress-Archive -Path 'dist\RouletteLiveScanner\*' -DestinationPath 'dist\RouletteLiveScanner-portable.zip' -Force
+
+      - name: Create installer with Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          @'
+          [Setup]
+          AppId={{A67F88E2-6D2E-4D5E-A59D-2B01F5A2D1A1}
+          AppName=Roulette Live Scanner
+          AppVersion=0.1.0
+          DefaultDirName={autopf}\Roulette Live Scanner
+          DefaultGroupName=Roulette Live Scanner
+          OutputDir=dist
+          OutputBaseFilename=RouletteLiveScanner-Setup
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesInstallIn64BitMode=x64
+          PrivilegesRequired=admin
+
+          [Files]
+          Source: "dist\RouletteLiveScanner\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\Roulette Live Scanner"; Filename: "{app}\RouletteLiveScanner.exe"
+          Name: "{autodesktop}\Roulette Live Scanner"; Filename: "{app}\RouletteLiveScanner.exe"
+
+          [Run]
+          Filename: "{app}\RouletteLiveScanner.exe"; Description: "Launch Roulette Live Scanner"; Flags: postinstall nowait
+          '@ | Set-Content -Encoding ASCII installer.iss
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer.iss
+
+      - name: Upload installer and portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RouletteLiveScanner-Windows
+          path: |
+            dist/RouletteLiveScanner-Setup.exe
+            dist/RouletteLiveScanner-portable.zip
+          if-no-files-found: error
