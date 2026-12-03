@@ -1,5 +1,6 @@
 
 import tkinter as tk
+import sys, os
 from tkinter import ttk, messagebox
 import threading, time, re, shutil
 from collections import Counter
@@ -8,6 +9,11 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 import pytesseract
 
 APP_TITLE = "Roulette Live Scanner — local OCR"
+# Use the bundled Tesseract when running from the installed Windows application.
+if getattr(sys, "frozen", False):
+    bundled_tesseract = os.path.join(os.path.dirname(sys.executable), "Tesseract-OCR", "tesseract.exe")
+    if os.path.exists(bundled_tesseract):
+        pytesseract.pytesseract.tesseract_cmd = bundled_tesseract
 
 class RegionSelector(tk.Toplevel):
     def __init__(self, master, callback):
